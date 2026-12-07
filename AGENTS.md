@@ -61,12 +61,26 @@ steps. **Do not reintroduce `cd scripts`.**
 | `OPENROAD_TOKEN` | no        | 透過 `monitor.yml` 的 `env` 注入到 Python scripts(可由 `os.environ.get("OPENROAD_TOKEN")` 讀取);用途自訂。注意:secret 名稱不可用 `GITHUB_` 開頭(GitHub 保留),這就是用 `OPENROAD_` 前綴的原因。 |
 | `TARGET_REPO` | no        | `auto_issue.py` 用 `gh` CLI 時指定的 `owner/repo`;預設 `gcl858/OpenDataMonitor`。workflow 會自動設成 `github.repository`,所以一般不必手動設。 |
 | `AUTO_HEAL_LABEL` | no    | 自訂 issue label 名稱,預設 `auto-heal`。`AUTO_HEAL_COLOR` 可改 label 顏色(預設 `d93f0b`)。 |
+| `SMTP_HOST` | no | SMTP 主機,預設 `smtp.gmail.com`。 |
+| `SMTP_PORT` | no | 指定單一 SMTP 埠。不設＝自動依序嘗試 `587`(STARTTLS) → `465`(隱含 SSL)。 |
+| `SMTP_SECURITY` | no | `starttls` / `ssl` / `plain`;不設時由 `SMTP_PORT` 推導。 |
+| `SMTP_TIMEOUT` | no | SMTP 逾時秒數,預設 `30`。 |
+| `SMTP_FORCE_IPV4` | no | `"true"` 強制走 IPv4,繞過壞掉的 IPv6 路徑(預設 `"false"`)。 |
 
 `deepdiff` and `python-dotenv` are in `requirements.txt` but unused by
 current code. `pandas` and `requests` are used by `download.py` /
 `compare.py`; `parse_road_csv.py` only uses the stdlib.
 Don't add new deps without checking whether they're already imported
 elsewhere.
+
+### SMTP 認證不可用 `smtplib.login()`
+
+`send_email.py` 的 `_authenticate()` 明確指定單一 AUTH 機制(PLAIN 標準
+initial-response,或 LOGIN 標準兩段式),**不要改回 `smtplib.login()`**。
+理由:`login()` 會在 PLAIN 失敗後 fallback 到 LOGIN 並送出
+`AUTH LOGIN <base64(username)>` 這種單段式 initial-response,Gmail 對此格式
+的回應是直接關閉連線,會把真正的 `535 5.7.8`(密碼錯誤)掩蓋成
+`SMTPServerDisconnected: Connection unexpectedly closed`,讓人誤判成網路問題。
 
 ## The compare contract
 

@@ -91,6 +91,11 @@ python scripts/main.py
 | `EMAIL_PASS`  | 寄信時必填    | Gmail **App Password**（16 碼），不是帳號密碼。需先啟用兩步驟驗證。   |
 | `EMAIL_TO`    | 寄信時必填    | 收件人 Email，可多個以逗號區隔（例：`a@x.com,b@x.com`）                |
 | `CUSTOM_URL` | 選填         | 覆蓋 OpenData 下載 URL（也可從 workflow_dispatch 的 `custom_url` 輸入） |
+| `SMTP_HOST` | 選填         | SMTP 主機，預設 `smtp.gmail.com` |
+| `SMTP_PORT` | 選填         | 指定單一 SMTP 埠。預設不設＝自動依序嘗試 `587`(STARTTLS) → `465`(SSL) |
+| `SMTP_SECURITY` | 選填     | `starttls` / `ssl` / `plain`。不設時由 `SMTP_PORT` 推導 |
+| `SMTP_TIMEOUT` | 選填       | SMTP 連線逾時秒數，預設 `30` |
+| `SMTP_FORCE_IPV4` | 選填    | `"true"` 時強制走 IPv4，繞過壞掉的 IPv6 路徑（預設 `"false"`） |
 | `FORCE_SEND` | 選填         | `"true"` 即使無異動也寄信。`main.py` 預設 `"false"`，workflow 預設 `"true"`（但 monitor.yml 內另有 `export FORCE_SEND=true` 強制覆寫，詳見「行為細節」）。 |
 | `OPENROAD_TOKEN` | 自動       | 由 Actions 自動注入；`auto_issue.py` 透過此 token 用 `gh` CLI 開 ISSUE。本機測試可改用 `HEALER_TOKEN`。 |
 | `TARGET_REPO` | 選填       | `auto_issue.py` 使用的 `owner/repo`（預設 `gcl858/OpenDataMonitor`），workflow 自動設成 `github.repository`。 |
@@ -153,6 +158,73 @@ run: |
 
 `EMAIL_TO` 以逗號區隔多個收件人；`send_email.py` 會 split + strip 後逐一帶入 SMTP，
 避免字串中含逗號導致 Gmail 視為單一無效地址。
+
+### SMTP 連線會自動降級並重試
+
+`send_email.py` 不再把 SMTP 主機埠寫死。預設依序嘗試：
+
+1. `smtp.gmail.com:587` + STARTTLS
+2. `smtp.gmail.com:465` + 隱含 SSL（`SMTP_SSL`）
+
+同一組態若因**連線層級**錯誤失敗（`SMTPServerDisconnected`、逾時等），會在原地
+重試一次（間隔 3 秒），仍失敗才降級到下一組態。
+
+若收到的是 `535`（`SMTPAuthenticationError`），代表憑證錯誤，程式會**立即中止**
+——不重試也不換埠，因為換埠對錯誤密碼沒有用。此時會拋出 `RuntimeError`，訊息列出
+每次嘗試的原因，最後附上「請確認 `EMAIL_PASS` 為 Gmail App Password」的提示。
+
+其他細節：
+
+- `EMAIL_USER` / `EMAIL_PASS` / `EMAIL_TO` 缺任一個會直接回報
+  `環境變數 XXX 未設定或為空值,無法寄信`，而不是 `KeyError`。
+- App Password 在 Google 畫面上是 `abcd efgh ijkl mnop` 形式，若直接貼上會登入
+  失敗；程式會自動偵測 16 碼含空格的樣式並壓掉空格。
+
+可用 `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` / `SMTP_TIMEOUT` /
+`SMTP_FORCE_IPV4` 覆寫預設值，例如走公司內部 relay：
+
+```bash
+export SMTP_HOST=smtp.example.com
+export SMTP_PORT=587
+export SMTP_SECURITY=starttls
+```
+
+> 注意：STARTTLS 與隱含 SSL 只能擇一。指定 `SMTP_SECURITY=ssl` 時請用 465，
+> 指定 `starttls` 時請用 587。
+
+### 為什麼不用 `smtplib.login()`
+
+`smtplib.SMTP.login()` 會依序嘗試 `CRAM-MD5 → PLAIN → LOGIN`。當 PLAIN 失敗
+（密碼錯誤），它會**吞掉該錯誤**並 fallback 到 LOGIN，並送出
+`AUTH LOGIN <base64(username)>` 這種帶 initial-response 的單段式指令。
+
+Gmail 對這個非標準格式的回應是**直接關閉連線**，於是真正的錯誤
+（`535 5.7.8 Username and Password not accepted`）會被掩蓋成
+`SMTPServerDisconnected: Connection unexpectedly closed`，讓人誤判成網路問題。
+
+因此 `send_email.py` 的 `_authenticate()` 明確指定單一機制：
+
+- 有 `PLAIN` 就用 `AUTH PLAIN <base64(\0user\0pass)>`（Gmail 標準流程）
+- 否則用 `AUTH LOGIN` 的標準兩段式（`initial_response_ok=False`）
+
+如此密碼錯誤一定會如實回報 `535`，不會再出現假的「連線被切斷」。
+
+### SMTP 連線異常時的排查順序
+
+若出現 `Connection unexpectedly closed`（連線被中途切斷，非密碼錯誤）：
+
+1. 程式本身已會自動重試並降級到 465，先看 log 有沒有 `smtp login ok`。
+2. 若 log 顯示 `smtp auth failed ... 535`，代表**就是密碼/App Password 不對**，
+   不是網路問題——請確認 `EMAIL_PASS` 是 16 碼 App Password。
+3. 仍失敗就確認 TLS 憑證是否被中間人替換：
+   ```bash
+   openssl s_client -connect smtp.gmail.com:587 -starttls smtp -servername smtp.gmail.com </dev/null 2>/dev/null | grep issuer=
+   ```
+   `issuer=` 應為 Google 的 CA；出現其他 CA 代表有 proxy/資安軟體在中間。
+4. 若電腦有 IPv6 但 IPv6 路徑不穩（連線開得起來、幾秒後被切），可強制 IPv4：
+   ```bash
+   export SMTP_FORCE_IPV4=true
+   ```
 
 ## 手動觸發
 

@@ -512,11 +512,11 @@ def run_send_email(new_rows=None, year_rows=None) -> None:
         msg["From"]    = os.environ["EMAIL_USER"]
         msg["To"]      = ", ".join(recipients)
 
-        with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
-            smtp.ehlo()
-            smtp.starttls(context=ssl.create_default_context())
-            smtp.ehlo()
-            smtp.login(os.environ["EMAIL_USER"], os.environ["EMAIL_PASS"])
+        with _connect_and_login(
+            os.environ["EMAIL_USER"],
+            os.environ["EMAIL_PASS"],
+            timeout=int(os.environ.get("SMTP_TIMEOUT", "30")),
+        ) as smtp:
             smtp.send_message(msg, to_addrs=recipients)
 
         logger.info("email sent")
@@ -525,6 +525,36 @@ def run_send_email(new_rows=None, year_rows=None) -> None:
         logger.exception(f"email failed: {e}")
         raise
 ```
+
+SMTP 連線組態不寫死，由 `_smtp_candidates()` 依序嘗試：
+
+| 順序 | host | port | mode | 說明 |
+| --- | --- | --- | --- | --- |
+| 1 | `SMTP_HOST`（預設 `smtp.gmail.com`） | 587 | `starttls` | 標準提交埠 |
+| 2 | 同上 | 465 | `ssl` | 隱含 SSL，備援 |
+
+同一組態因**連線層級**錯誤（`SMTPServerDisconnected`、逾時等）失敗時原地重試一次
+（間隔 3 秒），仍失敗才降級到下一組態。
+
+收到 `535`（`SMTPAuthenticationError`）代表憑證錯誤，**立即中止**：不重試也不換埠，
+因為換埠對錯誤密碼沒有用。此時拋 `RuntimeError`，訊息列出每次嘗試的原因並附
+App Password 提示。
+
+認證不走 `smtplib.login()`：該方法在 PLAIN 失敗後會 fallback 到 LOGIN 並送出
+`AUTH LOGIN <base64(username)>` 這種單段式 initial-response，Gmail 會直接關閉
+連線，使真正的 `535` 被掩蓋成 `SMTPServerDisconnected`。`_authenticate()` 改為
+明確指定單一機制（PLAIN 標準 initial-response，或 LOGIN 標準兩段式）。
+
+其他行為：
+
+- `EMAIL_USER` / `EMAIL_PASS` / `EMAIL_TO` 缺任一個 → `ValueError`
+  「環境變數 XXX 未設定或為空值,無法寄信」（非 `KeyError`）。
+- App Password 為 `abcd efgh ijkl mnop` 形式時自動壓掉空格（`_clean_credentials`）。
+- `SMTP_FORCE_IPV4=true` → 走 `_SMTP4` / `_SMTP4SSL`，只解析 A 記錄，
+  繞過壞掉的 IPv6 路徑。
+
+可用 `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURITY` / `SMTP_TIMEOUT` /
+`SMTP_FORCE_IPV4` 覆寫。
 
 ---
 
@@ -736,6 +766,11 @@ GitHub Actions
 | `EMAIL_PASS`  | 寄信時必填    | Gmail App Password（16 碼）                                        |
 | `EMAIL_TO`    | 寄信時必填    | 收件人 Email；以逗號區隔多個（例：`a@x.com,b@x.com`），`send_email.py` 會 split + strip |
 | `CUSTOM_URL`  | 選填         | 覆蓋 OpenData 下載 URL（`download.run_download()` 內 `os.environ.get("CUSTOM_URL")` 讀取） |
+| `SMTP_HOST`   | 選填         | SMTP 主機（預設 `smtp.gmail.com`） |
+| `SMTP_PORT`   | 選填         | 指定單一 SMTP 埠；不設＝自動依序嘗試 587(STARTTLS) → 465(隱含 SSL) |
+| `SMTP_SECURITY` | 選填       | `starttls` / `ssl` / `plain`；不設時由 `SMTP_PORT` 推導 |
+| `SMTP_TIMEOUT` | 選填        | SMTP 連線逾時秒數（預設 `30`） |
+| `SMTP_FORCE_IPV4` | 選填      | `"true"` 強制走 IPv4，繞過壞掉的 IPv6 路徑 |
 | `FORCE_SEND`  | 選填         | `"true"` 強制寄信（即使 `NO_CHANGE`）。`main.py` 預設 `"false"`；workflow_dispatch 預設 `"true"`。⚠ `monitor.yml` 內另有 `export FORCE_SEND=true` 強制覆寫（見下方「行為細節」） |
 | `OPENROAD_TOKEN` | 自動         | 由 Actions 自動注入；`auto_issue.py` 用 `gh` CLI 建 ISSUE 時讀取。`permissions: issues: write` 是必要條件。本機手動測試可改用 `HEALER_TOKEN`(fine-grained PAT,需 `Issues: Read and write`)。 |
 | `TARGET_REPO`  | 選填         | `auto_issue.py` 用 `gh` CLI 時指定的 `owner/repo`；預設 `gcl858/OpenDataMonitor`。workflow 自動設成 `github.repository`。 |
