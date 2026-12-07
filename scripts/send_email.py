@@ -1,4 +1,5 @@
 import os
+import ssl
 import smtplib
 import email.policy
 from email.mime.text import MIMEText
@@ -87,10 +88,10 @@ def run_send_email(
             msg["X-MSMail-Priority"] = "High"
             logger.info("email headers set to High importance")
 
-        with smtplib.SMTP_SSL(
-            "smtp.gmail.com",
-            465
-        ) as smtp:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
+            smtp.ehlo()
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.ehlo()
 
             smtp.login(
                 os.environ["EMAIL_USER"],

@@ -469,6 +469,7 @@ if __name__ == "__main__":
 
 ```python
 import os
+import ssl
 import smtplib
 import email.policy
 from email.mime.text import MIMEText
@@ -511,7 +512,10 @@ def run_send_email(new_rows=None, year_rows=None) -> None:
         msg["From"]    = os.environ["EMAIL_USER"]
         msg["To"]      = ", ".join(recipients)
 
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
+            smtp.ehlo()
+            smtp.starttls(context=ssl.create_default_context())
+            smtp.ehlo()
             smtp.login(os.environ["EMAIL_USER"], os.environ["EMAIL_PASS"])
             smtp.send_message(msg, to_addrs=recipients)
 
