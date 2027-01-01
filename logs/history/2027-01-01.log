@@ -1,0 +1,31 @@
+2027-01-01 06:53:03,674 [ERROR] year parse/compare failed: 找不到 JSON-LD 區塊
+Traceback (most recent call last):
+  File "/home/runner/work/OpenDataMonitor/OpenDataMonitor/./scripts/main.py", line 57, in main
+    year_rows = build_rows(html_text)
+                ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/OpenDataMonitor/OpenDataMonitor/scripts/parse_road_csv.py", line 99, in build_rows
+    urls = parse_distribution(html_text)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/OpenDataMonitor/OpenDataMonitor/scripts/parse_road_csv.py", line 62, in parse_distribution
+    raise RuntimeError("找不到 JSON-LD 區塊")
+RuntimeError: 找不到 JSON-LD 區塊
+2027-01-01 06:53:03,955 [INFO] label already exists: auto-heal
+2027-01-01 06:53:05,850 [INFO] issue created: https://github.com/gcl858/OpenDataMonitor/issues/9
+2027-01-01 06:53:05,850 [INFO] last year csv url=None
+2027-01-01 06:53:05,850 [INFO] start download
+2027-01-01 06:53:05,850 [INFO] url=https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/E2EDC47D-2D3F-4EB1-878A-4DEB6160FD4C/resource/6E8E059B-9E8E-403F-B3B7-BC6B95074C18/download
+2027-01-01 06:53:09,731 [INFO] download completed size=1456765
+2027-01-01 06:53:09,732 [INFO] start compare
+2027-01-01 06:53:09,769 [INFO] current hash=f51668b9c15ec50a0900c6f999fe865e
+2027-01-01 06:53:09,769 [INFO] old hash=f51668b9c15ec50a0900c6f999fe865e
+2027-01-01 06:53:09,769 [INFO] no change
+2027-01-01 06:53:09,770 [INFO] compare result=NO_CHANGE
+2027-01-01 06:53:09,770 [INFO] should_send=True (result=NO_CHANGE, force_send=True, year_error=True)
+2027-01-01 06:53:09,770 [INFO] start send email has_change=True year_error=True
+2027-01-01 06:53:09,770 [WARNING] 偵測到 App Password 含空格,已自動移除空格後再登入
+2027-01-01 06:53:09,770 [INFO] recipients count=3
+2027-01-01 06:53:09,770 [INFO] email body indicates no changes
+2027-01-01 06:53:09,771 [INFO] email headers set to High importance
+2027-01-01 06:53:09,772 [INFO] smtp connecting smtp.gmail.com:587 mode=starttls attempt=1/2
+2027-01-01 06:53:10,232 [INFO] smtp login ok smtp.gmail.com:587 mode=starttls
+2027-01-01 06:53:11,865 [INFO] email sent
